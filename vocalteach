@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>VocalTeach Final MVP</title>
+<script src="https://cdn.jsdelivr.net/npm/tone@14.8.39/build/Tone.js"></script>
+<style>
+  body { font-family: sans-serif; padding: 20px; background:#f0f0f0; }
+  h1,h2 { color: #333; }
+  button { padding: 10px 15px; margin: 5px; cursor:pointer; }
+  #lesson-list li { margin: 5px 0; cursor:pointer; }
+  #pitch-meter { width: 100%; height: 20px; background: #ddd; margin: 10px 0; border-radius:5px; overflow:hidden; }
+  #pitch-fill { height: 100%; width:0%; background: #22c55e; }
+  #midi-guide { margin:10px 0; padding:10px; background:#fff; border:1px solid #ccc; }
+</style>
+</head>
+<body>
+<h1>🎤 VocalTeach Final MVP</h1>
+
+<button id="start-record">Start Recording</button>
+<audio id="playback" controls></audio>
+
+<div id="lesson-container">
+  <h2>Select a Lesson</h2>
+  <ul id="lesson-list"></ul>
+</div>
+
+<div id="pitch-meter"><div id="pitch-fill"></div></div>
+
+<div id="midi-guide">
+  <strong>MIDI Guide:</strong> <span id="current-note">-</span>
+</div>
+
+<button id="upgrade-btn">Upgrade to Pro</button>
+<div id="teacher-split" style="margin-top:10px;"></div>
+
+<script type="module">
+// ===== Lessons =====
+const lessons = [
+  { id: "pitch-basics", title: "Pitch Matching 101", level:"Beginner", targetFreq:440, durationSec:5, requiresPro:false },
+  { id: "interval-practice", title:"Interval Accuracy", level:"Intermediate", targetFreq:392, durationSec:6, requiresPro:true }
+];
+
+const lessonList = document.getElementById('lesson-list');
+let isPro = localStorage.getItem('isPro')==='true';
+const pitchFill = document.getElementById('pitch-fill');
+const midiNote = document.getElementById('current-note');
+const teacherSplitDiv = document.getElementById('teacher-split');
+
+// ===== MIDI Guide Variables =====
+let midiIndex = 0;
+let midiTimeout = null;
+const synth = new Tone.Synth().toDestination();
+const midiSequence = ['C4','D4','E4','F4','G4','A4','B4','C5'];
+
+// ===== Render Lessons =====
+lessons.forEach(lesson=>{
+  const li = document.createElement('li');
+  li.textContent = lesson.title + (lesson.requiresPro ? ' (Pro)' : '');
+  li.addEventListener('click', ()=>startLesson(lesson));
+  lessonList.appendChild(li);
+});
+
+// ===== Start Lesson =====
+async function startLesson(lesson){
+  if(lesson.requiresPro && !isPro){
+    alert('Pro lesson! Click Upgrade.');
+    return;
+  }
+  alert(`Starting lesson: ${lesson.title}\nTarget Frequency: ${lesson.targetFreq} Hz`);
+  stopMIDIGuide();
+  monitorPitch(lesson.targetFreq);
+  playMIDIGuide(5000); // auto stop after 5 seconds
+}
+
+// ===== Pitch Meter =====
+async function monitorPitch(targetFreq){
+  const stream = await navigator.mediaDevices.getUserMedia({ audio:true });
+  const audioCtx = new (window.AudioContext||window.webkitAudioContext)();
+  const source = audioCtx.createMediaStreamSource(stream);
+  const analyser = audioCtx.createAnalyser();
+  source.connect(analyser);
+  const buffer = new Float32Array(analyser.fftSize);
+  function updatePitch(){
+    analyser.getFloatTimeDomainData(buffer);
+    const rms = Math.sqrt(buffer.reduce((sum,v)=>sum+v*v,0)/buffer.length);
+    pitchFill.style.width = Math.min(100,rms*2000)+'%';
+    requestAnimationFrame(updatePitch);
+  }
+  updatePitch();
+}
+
+// ===== Audio Recording =====
+const startBtn = document.getElementById('start-record');
+const playback = document.getElementById('playback');
+let mediaRecorder; let chunks = [];
+startBtn.addEventListener('click', async ()=>{
+  const stream = await navigator.mediaDevices.getUserMedia({ audio:true });
+  mediaRecorder = new MediaRecorder(stream);
+  mediaRecorder.ondataavailable = e=>chunks.push(e.data);
+  mediaRecorder.onstop = ()=>{ playback.src = URL.createObjectURL(new Blob(chunks,{type:'audio/webm'})); chunks=[]; };
+  mediaRecorder.start();
+  startBtn.textContent = 'Recording... Click to Stop';
+  startBtn.onclick = ()=>{ mediaRecorder.stop(); startBtn.textContent='Start Recording'; }
+});
+
+// ===== Pro Upgrade & Teacher Split =====
+document.getElementById('upgrade-btn').addEventListener('click', ()=>{
+  isPro = true; localStorage.setItem('isPro','true');
+  alert('🎉 Pro unlocked!');
+  const upgradeAmount = 10;
+  const teacherShare = upgradeAmount*0.7;
+  const platformShare = upgradeAmount*0.3;
+  teacherSplitDiv.innerHTML = `Teacher Split: $${teacherShare.toFixed(2)}, Platform: $${platformShare.toFixed(2)}`;
+});
+
+// ===== MIDI Guide Functions =====
+function playMIDIGuide(durationMs = 5000){
+  stopMIDIGuide();
+  const startTime = Date.now();
+  function loopNote(){
+    if(Date.now() - startTime >= durationMs){
+      midiTimeout = null;
+      return;
+    }
+    synth.triggerAttackRelease(midiSequence[midiIndex], "8n");
+    midiNote.textContent = midiSequence[midiIndex];
+    midiIndex = (midiIndex+1) % midiSequence.length;
+    midiTimeout = setTimeout(loopNote, 500);
+  }
+  loopNote();
+}
+
+function stopMIDIGuide(){
+  if(midiTimeout){
+    clearTimeout(midiTimeout);
+    midiTimeout = null;
+  }
+}
+
+// ===== Supabase placeholders =====
+const supabasePlaceholder = ()=>{ console.log("Supabase hook ready."); }
+</script>
+</body>
+</html>
